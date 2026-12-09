@@ -22,7 +22,27 @@ conda activate travel
 pip install -r requirements.txt
 ```
 
-postgresql://sanukumar:Oplgxh2h0H2S7cQLOzyyaBeaAz0PqDG2@dpg-dc90oeuc6qcc73aa9fk0-a.oregon-postgres.render.com/agentmemory_yfez
+4. Start the application
+
+```bash
+python app.py
+```
+
+Open `http://127.0.0.1:8000`.
+
+Set the following environment variables in a local `.env` file (do not commit it):
+
+```env
+DATABASE_URL=your-postgresql-connection-string
+GROQ_API_KEY=your-groq-api-key
+LANGSMITH_API_KEY=your-langsmith-api-key
+LANGSMITH_PROJECT=your-langsmith-project
+LANGSMITH_TRACING=true
+```
+
+`LANGSMITH_ENDPOINT` is optional for a custom or self-hosted LangSmith endpoint.
+Tracing is enabled by default when a LangSmith API key is configured; set
+`LANGSMITH_TRACING=false` to opt out.
 
 <!-- Render -->
 <!-- https://dashboard.render.com/d/dpg-dc90oeuc6qcc73aa9fk0-a -->
