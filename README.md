@@ -2,7 +2,7 @@
 
 An open-source AI travel planner that turns natural-language trip requests into practical plans with flight suggestions, hotel ideas, and a day-by-day itinerary.
 
-The application uses LangGraph to coordinate multiple AI agents and FastAPI to provide a simple web interface.
+The application uses LangGraph to coordinate multiple AI agents, FastAPI for the backend API, and React (Vite) for the web interface.
 
 ## Features
 
@@ -11,31 +11,37 @@ The application uses LangGraph to coordinate multiple AI agents and FastAPI to p
 - Hotel and destination research through Tavily
 - Day-by-day itinerary generation with Groq
 - Conversation state persistence with PostgreSQL
-- FastAPI backend and Jinja2 frontend
-- Health and travel planning API endpoints
+- React (Vite) frontend with tabbed plan views, Markdown rendering, copy, and PDF export
+- FastAPI backend serving the API and production React build
+- Multi-stage Docker build bundling the React frontend and FastAPI server
 
 ## Tech Stack
 
 | Area | Technology |
 |---|---|
-| Language | Python 3.11 |
+| Language | Python 3.11, JavaScript (ES Modules) |
 | Backend | FastAPI, Uvicorn |
 | AI workflow | LangGraph, LangChain |
 | LLM | Groq |
 | Database | PostgreSQL |
 | Flight data | AviationStack |
 | Web research | Tavily |
-| Frontend | HTML, CSS, JavaScript, Jinja2 |
+| Frontend | React 19, Vite |
 
 ## Project Structure
 
 ```text
 TravelBuddy-AI/
-├── app.py               # FastAPI application entry point
+├── app.py               # FastAPI application entry point & static SPA server
 ├── backend.py           # LangGraph travel workflow
 ├── requirements.txt     # Python dependencies
-├── static/              # Frontend CSS and JavaScript
-├── templates/           # Jinja2 HTML templates
+├── Dockerfile           # Multi-stage Docker build (React + FastAPI)
+├── frontend/            # React + Vite frontend application
+│   ├── index.html
+│   ├── package.json
+│   ├── vite.config.js
+│   ├── public/
+│   └── src/
 ├── tools/               # Flight and Tavily integrations
 └── test/                # Integration test scripts
 ```
@@ -45,6 +51,7 @@ TravelBuddy-AI/
 Install the following before setup:
 
 - Python 3.11
+- Node.js 20+ and npm (for building/running the React frontend)
 - Conda, or Python's built-in `venv`
 - PostgreSQL with a valid database connection URL
 - API keys for Groq, Tavily, and AviationStack
@@ -73,13 +80,21 @@ On Windows, activate the environment with:
 .venv\Scripts\activate
 ```
 
-### 2. Install dependencies
+### 2. Install backend dependencies
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### 3. Configure environment variables
+### 3. Install frontend dependencies
+
+```bash
+cd frontend
+npm install
+cd ..
+```
+
+### 4. Configure environment variables
 
 Create a `.env` file in the project root:
 
@@ -89,6 +104,9 @@ GROQ_API_KEY=your_groq_api_key
 TAVILY_API_KEY=your_tavily_api_key
 AVIATIONSTACK_API_KEY=your_aviationstack_api_key
 DEFAULT_ORIGIN_IATA=DAC
+
+# Optional CORS origins (comma-separated)
+CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 
 # Optional LangSmith tracing
 LANGSMITH_API_KEY=your_langsmith_api_key
@@ -108,7 +126,37 @@ Do not commit the `.env` file or real API keys.
 
 ## Running the Application
 
-Start the development server:
+### Option A: Development Mode (Hot Reload)
+
+Run the FastAPI backend in one terminal:
+
+```bash
+python app.py
+```
+
+Run the React Vite dev server in another terminal:
+
+```bash
+cd frontend
+npm run dev
+```
+
+Open:
+
+- React Dev UI: [http://localhost:5173](http://localhost:5173) (proxies `/api` and `/health` to `http://127.0.0.1:8000`)
+- Backend API / Health check: [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
+
+### Option B: Single-Server Mode (Built React served by FastAPI)
+
+Build the React app first:
+
+```bash
+cd frontend
+npm run build
+cd ..
+```
+
+Start FastAPI:
 
 ```bash
 python app.py
@@ -118,6 +166,15 @@ Open:
 
 - Web interface: [http://127.0.0.1:8000](http://127.0.0.1:8000)
 - Health check: [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
+
+### Option C: Docker
+
+The `Dockerfile` uses a multi-stage build to compile the React frontend and bundle it with the FastAPI backend:
+
+```bash
+docker build -t travelbuddy-ai .
+docker run --env-file .env -p 8000:8000 travelbuddy-ai
+```
 
 ## API Usage
 
@@ -146,7 +203,7 @@ Optional `thread_id` value:
 
 ## How It Works
 
-1. The user submits a travel request.
+1. The user submits a travel request from the React interface.
 2. The flight agent finds route and live flight information.
 3. The hotel agent searches for accommodation and destination suggestions.
 4. The itinerary agent creates a structured day-by-day plan.
@@ -161,6 +218,14 @@ Install dependencies inside the active environment:
 
 ```bash
 python -m pip install -r requirements.txt
+```
+
+### `Frontend build not found`
+
+Build the frontend before opening `http://127.0.0.1:8000`:
+
+```bash
+cd frontend && npm install && npm run build
 ```
 
 ### `DATABASE_URL is missing`

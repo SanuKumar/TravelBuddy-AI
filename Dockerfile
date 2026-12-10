@@ -1,3 +1,15 @@
+# Stage 1: Build React frontend
+FROM node:22-alpine AS frontend-builder
+
+WORKDIR /frontend
+
+COPY frontend/package*.json ./
+RUN npm ci
+
+COPY frontend/ ./
+RUN npm run build
+
+# Stage 2: Python FastAPI runtime
 FROM python:3.11-slim
 
 WORKDIR /app
@@ -13,10 +25,12 @@ RUN apt-get update && apt-get install -y \
 
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir --upgrade pip
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --upgrade pip \
+  && pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+COPY app.py backend.py ./
+COPY tools ./tools
+COPY --from=frontend-builder /frontend/dist ./frontend/dist
 
 EXPOSE 8000
 
