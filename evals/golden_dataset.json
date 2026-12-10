@@ -1,0 +1,130 @@
+{
+  "route_cases": [
+    {
+      "id": "route-01",
+      "query": "Plan a complete 7 days Japan trip from Bangladesh under 2 lakhs",
+      "expected_dep": "DAC",
+      "expected_arr": "NRT"
+    },
+    {
+      "id": "route-02",
+      "query": "Plan a 5 days Dubai trip from Dhaka with hotels and sightseeing",
+      "expected_dep": "DAC",
+      "expected_arr": "DXB"
+    },
+    {
+      "id": "route-03",
+      "query": "Flights from India to Paris for 4 days",
+      "expected_dep": "DEL",
+      "expected_arr": "CDG"
+    },
+    {
+      "id": "route-04",
+      "query": "Show direct flights from DAC to SIN",
+      "expected_dep": "DAC",
+      "expected_arr": "SIN"
+    },
+    {
+      "id": "route-05",
+      "query": "Plan a trip to London from Kolkata",
+      "expected_dep": "CCU",
+      "expected_arr": "LHR"
+    },
+    {
+      "id": "route-06",
+      "query": "Give me all country flight info",
+      "expected_dep": null,
+      "expected_arr": null
+    },
+    {
+      "id": "route-07",
+      "query": "7 days Thailand trip with budget hotels",
+      "expected_dep": "DAC",
+      "expected_arr": "BKK"
+    },
+    {
+      "id": "route-08",
+      "query": "Plan a honeymoon trip from Bengaluru to Rome",
+      "expected_dep": "BLR",
+      "expected_arr": "FCO"
+    }
+  ],
+  "intent_cases": [
+    {
+      "id": "intent-01",
+      "query": "Plan a 5 day Tokyo trip under $1500",
+      "has_existing_plan": false,
+      "expected_intent": "full_plan"
+    },
+    {
+      "id": "intent-02",
+      "query": "Make Day 2 cheaper and add street food",
+      "has_existing_plan": false,
+      "expected_intent": "full_plan"
+    },
+    {
+      "id": "intent-03",
+      "query": "Make Day 2 more budget friendly",
+      "has_existing_plan": true,
+      "expected_intent": "refine_itinerary"
+    },
+    {
+      "id": "intent-04",
+      "query": "Add more local cafe recommendations on Day 3",
+      "has_existing_plan": true,
+      "expected_intent": "refine_itinerary"
+    },
+    {
+      "id": "intent-05",
+      "query": "Find quieter boutique hotels near Shinjuku instead",
+      "has_existing_plan": true,
+      "expected_intent": "update_hotels"
+    },
+    {
+      "id": "intent-06",
+      "query": "Check flights from Kolkata instead",
+      "has_existing_plan": true,
+      "expected_intent": "update_flights"
+    },
+    {
+      "id": "intent-07",
+      "query": "Plan a new 4 day trip to Singapore from Dhaka",
+      "has_existing_plan": true,
+      "expected_intent": "full_plan"
+    },
+    {
+      "id": "intent-08",
+      "query": "Change both flights and hotels to luxury options",
+      "has_existing_plan": true,
+      "expected_intent": "full_plan"
+    }
+  ],
+  "live_cases": [
+    {
+      "id": "live-01",
+      "query": "Plan a 3 day Tokyo trip from Dhaka under $1200",
+      "required_sections": [
+        "Trip Summary",
+        "Flight Information",
+        "Hotel Suggestions",
+        "Itinerary",
+        "Budget"
+      ],
+      "expect_budget_json": true,
+      "max_latency_s": 30
+    },
+    {
+      "id": "live-02",
+      "query": "Plan a 4 day Dubai trip from Delhi with mid-range hotels",
+      "required_sections": [
+        "Trip Summary",
+        "Flight Information",
+        "Hotel Suggestions",
+        "Itinerary",
+        "Budget"
+      ],
+      "expect_budget_json": true,
+      "max_latency_s": 30
+    }
+  ]
+}

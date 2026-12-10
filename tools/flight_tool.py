@@ -1,12 +1,17 @@
+import logging
 import os
 import re
+import time
 import certifi
 import airportsdata
 import pycountry
 import requests
 from dotenv import load_dotenv
+from tools.cache import TTLCache, get_cache
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 os.environ["SSL_CERT_FILE"] = certifi.where()
 os.environ["REQUESTS_CA_BUNDLE"] = certifi.where()
@@ -16,6 +21,7 @@ API_KEY = os.getenv("AVIATIONSTACK_API_KEY")
 # Default origin when user says only destination, e.g. "Japan trip"
 # Change this if your default location is not Bangladesh/Dhaka.
 DEFAULT_ORIGIN_IATA = os.getenv("DEFAULT_ORIGIN_IATA", "DAC")
+FLIGHT_CACHE_TTL_SECONDS = int(os.getenv("FLIGHT_CACHE_TTL_SECONDS", "600"))
 
 
 BASE_URL = "https://api.aviationstack.com/v1/flights"
@@ -457,7 +463,8 @@ Arrival:
 
 
 def search_flights(query: str, limit: int = 10):
-    if not API_KEY:
+    api_key = API_KEY or os.getenv("AVIATIONSTACK_API_KEY")
+    if not api_key:
         return (
             "Flight API error: AVIATIONSTACK_API_KEY is missing.\n"
             "Please add this in your .env file:\n"
@@ -466,8 +473,17 @@ def search_flights(query: str, limit: int = 10):
 
     dep_iata, arr_iata = parse_route(query)
 
+    cache = get_cache()
+    cache_key = TTLCache.build_key(
+        "flights", f"{dep_iata or 'ANY'}:{arr_iata or 'ANY'}:{min(limit, 100)}"
+    )
+    cached = cache.get(cache_key)
+    if cached is not None:
+        logger.debug("Flight cache hit for route %s -> %s", dep_iata, arr_iata)
+        return cached
+
     params = {
-        "access_key": API_KEY,
+        "access_key": api_key,
         "limit": min(limit, 100),
     }
 
@@ -477,13 +493,31 @@ def search_flights(query: str, limit: int = 10):
     if arr_iata:
         params["arr_iata"] = arr_iata
 
-    try:
-        response = requests.get(BASE_URL, params=params, timeout=30)
-        data = response.json()
-    except requests.exceptions.RequestException as e:
-        return f"Flight API request failed: {e}"
-    except ValueError:
-        return "Flight API returned invalid JSON."
+    data = None
+    last_error = None
+    for attempt in range(1, 4):
+        try:
+            response = requests.get(BASE_URL, params=params, timeout=30)
+            if response.status_code >= 500 and attempt < 3:
+                logger.warning(
+                    "Flight API returned %s on attempt %d/3",
+                    response.status_code,
+                    attempt,
+                )
+                time.sleep(0.5 * attempt)
+                continue
+            data = response.json()
+            break
+        except requests.exceptions.RequestException as e:
+            last_error = e
+            logger.warning("Flight API attempt %d/3 failed: %s", attempt, e)
+            if attempt < 3:
+                time.sleep(0.5 * attempt)
+        except ValueError:
+            return "Flight API returned invalid JSON."
+
+    if data is None:
+        return f"Flight API request failed: {last_error}"
 
     if "error" in data:
         error = data["error"]
@@ -505,11 +539,13 @@ def search_flights(query: str, limit: int = 10):
         elif arr_iata:
             route_text = f" to {arr_iata}"
 
-        return (
+        result = (
             f"No live flight data found{route_text}.\n\n"
             "Note: AviationStack provides live/status flight data, not ticket prices. "
             "For actual fare prices, use a flight-pricing API such as Amadeus."
         )
+        cache.set(cache_key, result, ttl_seconds=min(FLIGHT_CACHE_TTL_SECONDS, 180))
+        return result
 
     route_info = "Global live flights"
 
@@ -523,7 +559,9 @@ def search_flights(query: str, limit: int = 10):
     formatted_flights = [format_flight(flight)
                          for flight in flight_data[:limit]]
 
-    return f"{route_info}\n\n" + "\n\n---\n\n".join(formatted_flights)
+    result = f"{route_info}\n\n" + "\n\n---\n\n".join(formatted_flights)
+    cache.set(cache_key, result, ttl_seconds=FLIGHT_CACHE_TTL_SECONDS)
+    return result
 
 
 if __name__ == "__main__":

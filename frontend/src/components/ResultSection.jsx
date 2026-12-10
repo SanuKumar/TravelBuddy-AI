@@ -1,7 +1,26 @@
 import { useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Check, Copy, Download, FileText, Hotel, Map, Plane } from "lucide-react";
+import {
+  ArrowRight,
+  CalendarPlus,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  ExternalLink,
+  FileText,
+  Hotel,
+  Map,
+  Plane,
+  Sparkles,
+  Star,
+} from "lucide-react";
+import BudgetBreakdown from "./BudgetBreakdown.jsx";
+import PhotoCarousel from "./PhotoCarousel.jsx";
+import { downloadItineraryIcs } from "../utils/icsExport.js";
 
 const TABS = [
   { id: "answer", label: "Full Plan", icon: FileText },
@@ -10,10 +29,40 @@ const TABS = [
   { id: "itinerary", label: "Itinerary", icon: Map },
 ];
 
-export default function ResultSection({ result, sectionRef, onError }) {
+function extractDayCards(markdown) {
+  if (!markdown) return [];
+  const regex = /(?:^|\n)(?:#{1,4}\s*|\*{2})?Day\s+(\d+)\s*[:\-–—]?\s*([^\n*]*)/gi;
+  const matches = [...markdown.matchAll(regex)];
+  if (matches.length < 2) return [];
+
+  return matches.map((match, idx) => {
+    const start = match.index + match[0].length;
+    const end = idx + 1 < matches.length ? matches[idx + 1].index : markdown.length;
+    const dayNum = Number(match[1]) || idx + 1;
+    const heading = (match[2] || "").replace(/\*+$/g, "").trim();
+    const content = markdown.slice(start, end).trim();
+
+    return {
+      day: dayNum,
+      title: heading || `Schedule & Highlights`,
+      content,
+    };
+  });
+}
+
+export default function ResultSection({
+  result,
+  sectionRef,
+  onError,
+  onNotify,
+  onRefineDay,
+}) {
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("answer");
   const [copied, setCopied] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [itineraryView, setItineraryView] = useState("cards");
+  const [collapsedDays, setCollapsedDays] = useState({});
   const pdfContentRef = useRef(null);
   const resultBoxRef = useRef(null);
 
@@ -31,9 +80,23 @@ export default function ResultSection({ result, sectionRef, onError }) {
 
   const activeContent = result?.[effectiveTab] || "";
 
+  const dayCards = useMemo(
+    () => extractDayCards(result?.itinerary || ""),
+    [result?.itinerary]
+  );
+
   if (!result) {
     return null;
   }
+
+  const totalTokens = result?.token_usage?.total_tokens || 0;
+
+  const toggleDay = (dayNum) => {
+    setCollapsedDays((prev) => ({
+      ...prev,
+      [dayNum]: !prev[dayNum],
+    }));
+  };
 
   const handleCopy = async () => {
     const text = resultBoxRef.current?.innerText || activeContent;
@@ -42,9 +105,27 @@ export default function ResultSection({ result, sectionRef, onError }) {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
+      onNotify?.("Copied travel plan to clipboard");
       setTimeout(() => setCopied(false), 1500);
     } catch {
       onError?.("Could not copy result to clipboard.");
+    }
+  };
+
+  const handleExportIcs = () => {
+    const itinerarySource = result.itinerary || result.answer;
+    if (!itinerarySource) {
+      onError?.("No itinerary available to export.");
+      return;
+    }
+    try {
+      downloadItineraryIcs({
+        markdown: itinerarySource,
+        tripTitle: result.title || "TravelBuddy AI Trip",
+      });
+      onNotify?.("Calendar (.ics) file downloaded");
+    } catch {
+      onError?.("Could not generate calendar file.");
     }
   };
 
@@ -82,12 +163,21 @@ export default function ResultSection({ result, sectionRef, onError }) {
       };
 
       await html2pdf().set(options).from(pdfContentRef.current).save();
+      onNotify?.("PDF downloaded successfully");
     } catch {
       onError?.("Could not download PDF.");
     } finally {
       setIsDownloading(false);
     }
   };
+
+  const showDayCards =
+    effectiveTab === "itinerary" &&
+    itineraryView === "cards" &&
+    dayCards.length > 0;
+
+  const hotelItems = Array.isArray(result?.hotel_items) ? result.hotel_items : [];
+  const showHotelCards = effectiveTab === "hotel_results" && hotelItems.length > 0;
 
   return (
     <section ref={sectionRef} id="resultSection" className="result-section">
@@ -98,6 +188,16 @@ export default function ResultSection({ result, sectionRef, onError }) {
             Thread ID: <code>{result.thread_id || "-"}</code>
             {typeof result.llm_calls === "number" && (
               <span className="meta-pill">Agent Steps: {result.llm_calls}</span>
+            )}
+            {typeof result.total_duration_s === "number" && (
+              <span className="meta-pill">
+                Latency: {result.total_duration_s.toFixed(2)}s
+              </span>
+            )}
+            {totalTokens > 0 && (
+              <span className="meta-pill">
+                Tokens: {totalTokens.toLocaleString()}
+              </span>
             )}
           </p>
         </div>
@@ -119,6 +219,16 @@ export default function ResultSection({ result, sectionRef, onError }) {
 
           <button
             type="button"
+            className="ics-btn"
+            onClick={handleExportIcs}
+            title="Export day-by-day schedule to Google/Apple Calendar"
+          >
+            <CalendarPlus size={15} aria-hidden="true" />
+            <span>Export .ics</span>
+          </button>
+
+          <button
+            type="button"
             className="download-btn"
             onClick={handleDownloadPDF}
             disabled={isDownloading}
@@ -129,36 +239,198 @@ export default function ResultSection({ result, sectionRef, onError }) {
         </div>
       </div>
 
+      <PhotoCarousel
+        photos={result.trip_photos}
+        title="Destination & Stay Highlights"
+      />
+
+      <BudgetBreakdown budget={result.budget_breakdown} />
+
       {availableTabs.length > 1 && (
-        <div className="result-tabs" role="tablist" aria-label="Travel plan sections">
-          {availableTabs.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = tab.id === effectiveTab;
-            return (
+        <div className="tabs-toolbar">
+          <div
+            className="result-tabs"
+            role="tablist"
+            aria-label="Travel plan sections"
+          >
+            {availableTabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = tab.id === effectiveTab;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`result-tab ${isActive ? "active" : ""}`}
+                  onClick={() => setActiveTab(tab.id)}
+                >
+                  <Icon size={15} aria-hidden="true" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {effectiveTab === "itinerary" && dayCards.length > 0 && (
+            <div className="view-mode-toggle" role="group" aria-label="Itinerary layout">
               <button
-                key={tab.id}
                 type="button"
-                role="tab"
-                aria-selected={isActive}
-                className={`result-tab ${isActive ? "active" : ""}`}
-                onClick={() => setActiveTab(tab.id)}
+                className={itineraryView === "cards" ? "active" : ""}
+                onClick={() => setItineraryView("cards")}
               >
-                <Icon size={15} aria-hidden="true" />
-                <span>{tab.label}</span>
+                Day Cards
               </button>
-            );
-          })}
+              <button
+                type="button"
+                className={itineraryView === "document" ? "active" : ""}
+                onClick={() => setItineraryView("document")}
+              >
+                Document
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      <div ref={pdfContentRef} id="pdfContent" className="pdf-content">
-        <h1 className="pdf-title">AI Travel Plan</h1>
-        <div ref={resultBoxRef} id="resultBox" className="result-box">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-            {activeContent}
-          </ReactMarkdown>
+      {showHotelCards ? (
+        <div className="embedded-hotels-section">
+          <div className="embedded-hotels-bar">
+            <span className="embedded-hotels-caption">
+              Click any hotel to inspect full details, amenities, and quick
+              actions.
+            </span>
+            <Link to="/hotels" className="explore-hotels-link">
+              <span>Open Hotel Explorer</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
+          <div className="hotels-grid">
+            {hotelItems.map((hotel) => (
+              <article key={hotel.id} className="hotel-card">
+                {hotel.image_url && (
+                  <div className="hotel-card-thumb">
+                    <img
+                      src={hotel.image_url}
+                      alt={hotel.name}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.parentElement.style.display = "none";
+                      }}
+                    />
+                  </div>
+                )}
+                <div className="hotel-card-top">
+                  <span
+                    className={`price-tier-badge tier-${(
+                      hotel.price_tier || "flexible"
+                    )
+                      .toLowerCase()
+                      .replace(/\s+/g, "-")}`}
+                  >
+                    {hotel.price_tier || "Flexible"}
+                  </span>
+                  <span className="match-score-pill">
+                    <Star size={12} aria-hidden="true" />
+                    <span>{hotel.match_score || 86}% match</span>
+                  </span>
+                </div>
+                <h3 className="hotel-card-title">{hotel.name}</h3>
+                <p className="hotel-card-summary">{hotel.summary}</p>
+                {Array.isArray(hotel.amenities) && hotel.amenities.length > 0 && (
+                  <div className="hotel-amenities">
+                    {hotel.amenities.slice(0, 3).map((amenity) => (
+                      <span key={amenity} className="amenity-chip">
+                        {amenity}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="hotel-card-actions">
+                  <button
+                    type="button"
+                    className="hotel-detail-btn"
+                    onClick={() =>
+                      navigate(`/hotels/${encodeURIComponent(hotel.id)}`, {
+                        state: { hotel },
+                      })
+                    }
+                  >
+                    <span>View Details</span>
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                  {hotel.url && (
+                    <a
+                      href={hotel.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hotel-ext-link"
+                      title="Open external listing"
+                    >
+                      <ExternalLink size={15} aria-hidden="true" />
+                    </a>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
         </div>
-      </div>
+      ) : showDayCards ? (
+        <div className="day-cards-list">
+          {dayCards.map((card) => {
+            const isCollapsed = Boolean(collapsedDays[card.day]);
+            return (
+              <article key={card.day} className="day-card">
+                <div className="day-card-header">
+                  <button
+                    type="button"
+                    className="day-card-toggle"
+                    onClick={() => toggleDay(card.day)}
+                    aria-expanded={!isCollapsed}
+                  >
+                    <span className="day-badge">Day {card.day}</span>
+                    <span className="day-card-title">{card.title}</span>
+                    {isCollapsed ? (
+                      <ChevronDown size={16} aria-hidden="true" />
+                    ) : (
+                      <ChevronUp size={16} aria-hidden="true" />
+                    )}
+                  </button>
+
+                  {onRefineDay && (
+                    <button
+                      type="button"
+                      className="refine-day-btn"
+                      onClick={() => onRefineDay(card.day)}
+                    >
+                      <Sparkles size={13} aria-hidden="true" />
+                      <span>Refine Day {card.day}</span>
+                    </button>
+                  )}
+                </div>
+
+                {!isCollapsed && (
+                  <div className="day-card-body result-box">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                      {card.content}
+                    </ReactMarkdown>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div ref={pdfContentRef} id="pdfContent" className="pdf-content">
+          <h1 className="pdf-title">AI Travel Plan</h1>
+          <div ref={resultBoxRef} id="resultBox" className="result-box">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              {activeContent}
+            </ReactMarkdown>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

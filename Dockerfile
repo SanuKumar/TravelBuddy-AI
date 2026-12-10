@@ -28,10 +28,13 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip \
   && pip install --no-cache-dir -r requirements.txt
 
-COPY app.py backend.py ./
+COPY app.py auth.py backend.py ./
 COPY tools ./tools
 COPY --from=frontend-builder /frontend/dist ./frontend/dist
 
 EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD curl -fsS http://localhost:8000/health || exit 1
 
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
